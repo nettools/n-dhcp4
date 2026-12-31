@@ -352,9 +352,17 @@ void n_dhcp4_c_connection_get_timeout(NDhcp4CConnection *connection,
                 timeout = connection->request->userdata.send_time + ((1ULL << n_send) * 1000000000ULL) + connection->request->userdata.send_jitter;
 
                 break;
+        case N_DHCP4_C_MESSAGE_REBOOT:
+                /*
+                 * Resend after one second with a quarter second random slack.
+                 * The probe falls back to DISCOVER after two seconds, so there
+                 * is time for a single resend and its reply.
+                 */
+                timeout = connection->request->userdata.send_time + 1000000000ULL + connection->request->userdata.send_jitter / 4;
+
+                break;
         case N_DHCP4_C_MESSAGE_REBIND:
         case N_DHCP4_C_MESSAGE_RENEW:
-        case N_DHCP4_C_MESSAGE_REBOOT:
                 /*
                  * Resend every sixty seconds with a one second random slack.
                  *
@@ -1041,12 +1049,18 @@ int n_dhcp4_c_connection_send_request(NDhcp4CConnection *connection,
          * Increment the base time and reset the xid field,
          * where applicable. We never alter the header on
          * resends of SELECT, as it must always match the
-         * OFFER message they are in reply to.
+         * OFFER message they are in reply to. Resends of
+         * REBOOT keep the xid, so that a late reply to the
+         * first transmission is still accepted.
          */
         switch (request->userdata.type) {
+        case N_DHCP4_C_MESSAGE_REBOOT:
+                if (request->userdata.n_send > 0)
+                        break;
+
+                /* fall-through */
         case N_DHCP4_C_MESSAGE_DISCOVER:
         case N_DHCP4_C_MESSAGE_INFORM:
-        case N_DHCP4_C_MESSAGE_REBOOT:
         case N_DHCP4_C_MESSAGE_REBIND:
         case N_DHCP4_C_MESSAGE_RENEW:
         case N_DHCP4_C_MESSAGE_DECLINE:
